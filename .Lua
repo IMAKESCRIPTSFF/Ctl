@@ -1,4 +1,4 @@
---V12
+--V13
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,10 +11,6 @@ local TapRemote = Remotes:WaitForChild("Tap")
 
 local TAP_DELAY = 0.05
 local SCAN_DELAY = 0.35
-local HATCH_CHECK_DELAY = 0.5
-local HATCH_RESTART_COOLDOWN = 8
-local HATCH_STOP_CONFIRMATIONS = 6
-local HATCH_START_TIMEOUT = 12
 local GOLD_TIMEOUT = 10
 local CLAIM_CHECK_DELAY = 0.15
 
@@ -31,8 +27,7 @@ local goldenRecoveryKey = nil
 local selectedGoldenPet = "cupcake_pup"
 
 local hatchLocked = false
-local lastHatchActivation = 0
-local hatchState = "idle"
+local hatchStartedForQuest = nil
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "QuestAutomationGUI"
@@ -73,7 +68,13 @@ local function makeLabel(parent, text, size, position, color)
     return label
 end
 
-local Header = makeLabel(Main, "QUEST AUTOMATION", UDim2.new(1, -55, 0, 30), UDim2.new(0, 10, 0, 3), Color3.fromRGB(130, 190, 255))
+local Header = makeLabel(
+    Main,
+    "QUEST AUTOMATION",
+    UDim2.new(1, -55, 0, 30),
+    UDim2.new(0, 10, 0, 3),
+    Color3.fromRGB(130, 190, 255)
+)
 Header.Font = Enum.Font.GothamBold
 
 local Close = Instance.new("TextButton")
@@ -125,7 +126,13 @@ local PetPageStroke = Instance.new("UIStroke")
 PetPageStroke.Color = Color3.fromRGB(75, 85, 105)
 PetPageStroke.Parent = PetPage
 
-local PetTitle = makeLabel(PetPage, "SELECT GOLDEN MACHINE PET", UDim2.new(1, -16, 0, 26), UDim2.new(0, 8, 0, 5), Color3.fromRGB(130, 190, 255))
+local PetTitle = makeLabel(
+    PetPage,
+    "SELECT GOLDEN MACHINE PET",
+    UDim2.new(1, -16, 0, 26),
+    UDim2.new(0, 8, 0, 5),
+    Color3.fromRGB(130, 190, 255)
+)
 PetTitle.Font = Enum.Font.GothamBold
 
 local function makePetOption(text, petId, y)
@@ -153,7 +160,13 @@ end
 makePetOption("CUPCAKE PUP", "cupcake_pup", 38)
 makePetOption("MARSHMALLOW SHEEP", "marshmallow_sheep", 82)
 
-local Status = makeLabel(Main, "Status: Idle", UDim2.new(1, -20, 0, 20), UDim2.new(0, 10, 0, 184), Color3.fromRGB(170, 180, 195))
+local Status = makeLabel(
+    Main,
+    "Status: Idle",
+    UDim2.new(1, -20, 0, 20),
+    UDim2.new(0, 10, 0, 184),
+    Color3.fromRGB(170, 180, 195)
+)
 Status.TextXAlignment = Enum.TextXAlignment.Left
 Status.TextSize = 10
 
@@ -182,14 +195,19 @@ end
 QuestButton.MouseButton1Click:Connect(function()
     automation = not automation
     QuestButton.Text = "QUEST AUTOMATION:" .. (automation and "ON" or "OFF")
-    QuestButton.BackgroundColor3 = automation and Color3.fromRGB(35, 115, 75) or Color3.fromRGB(48, 54, 67)
+    QuestButton.BackgroundColor3 = automation
+        and Color3.fromRGB(35, 115, 75)
+        or Color3.fromRGB(48, 54, 67)
+
     setStatus(automation and "Searching quests" or "Paused")
 end)
 
 TapButton.MouseButton1Click:Connect(function()
     autoTap = not autoTap
     TapButton.Text = "AUTO TAP:" .. (autoTap and "ON" or "OFF")
-    TapButton.BackgroundColor3 = autoTap and Color3.fromRGB(35, 115, 75) or Color3.fromRGB(48, 54, 67)
+    TapButton.BackgroundColor3 = autoTap
+        and Color3.fromRGB(35, 115, 75)
+        or Color3.fromRGB(48, 54, 67)
 end)
 
 PetButton.MouseButton1Click:Connect(function()
@@ -210,7 +228,7 @@ Close.MouseButton1Click:Connect(function()
     unloaded = true
     automation = false
     autoTap = false
-    hatchLocked = false
+    hatchLocked = true
     ScreenGui:Destroy()
 end)
 
@@ -358,7 +376,10 @@ local function findQuest()
 end
 
 local function questComplete(quest)
-    return quest and quest.current ~= nil and quest.required ~= nil and quest.current >= quest.required
+    return quest
+        and quest.current ~= nil
+        and quest.required ~= nil
+        and quest.current >= quest.required
 end
 
 local function getQuestClaimButton(quest)
@@ -376,10 +397,12 @@ end
 
 local function isQuestClaimable(quest)
     if not quest then return false end
+
     local claim = getQuestClaimButton(quest)
     if claim then
         return claim.Visible and claim.Active
     end
+
     return questComplete(quest)
 end
 
@@ -461,31 +484,10 @@ local function claimQuestUntilConfirmed(quest)
     return false
 end
 
-local function getStopButton()
-    local eggCard = PlayerGui:FindFirstChild("EggCard")
-    if not eggCard then return nil end
-
-    for _, object in ipairs(eggCard:GetDescendants()) do
-        if object:IsA("GuiButton") and object.Visible then
-            local name = object.Name:lower()
-            local text = ""
-
-            pcall(function()
-                text = tostring(object.Text):lower()
-            end)
-
-            if name == "stop" or name:find("stop") or text == "stop" then
-                return object
-            end
-        end
-    end
-
-    return nil
-end
-
-local function isAutoHatching()
-    return getStopButton() ~= nil
-end
+-- EGG AUTO HATCH
+-- No Stop button detection.
+-- No restart logic.
+-- Auto is activated once for this quest key only.
 
 local function getPurpleAutoButton()
     local eggCard = PlayerGui:FindFirstChild("EggCard")
@@ -518,78 +520,33 @@ local function activateButton(button)
     return success
 end
 
-local function waitForHatchState(expected, timeout)
-    local deadline = tick() + timeout
-    local confirmations = 0
+local function startAutoHatch(quest)
+    local questKey = getQuestKey(quest)
 
-    while automation and not unloaded and tick() < deadline do
-        if isAutoHatching() == expected then
-            confirmations += 1
-            if confirmations >= 3 then
-                return true
-            end
-        else
-            confirmations = 0
-        end
-
-        task.wait(HATCH_CHECK_DELAY)
+    if hatchStartedForQuest == questKey then
+        setStatus("Auto Hatch already activated for this quest")
+        return true
     end
 
-    return false
-end
-
-local function startAutoHatch()
     if hatchLocked then
-        return true
-    end
-
-    if isAutoHatching() then
-        hatchLocked = true
-        hatchState = "running"
-        return true
-    end
-
-    local remaining = HATCH_RESTART_COOLDOWN - (tick() - lastHatchActivation)
-    if remaining > 0 then
-        setStatus("Waiting for hatch cooldown")
-        task.wait(remaining)
-    end
-
-    if not automation or unloaded then return false end
-
-    if isAutoHatching() then
-        hatchLocked = true
-        hatchState = "running"
-        return true
+        return false
     end
 
     local button = getPurpleAutoButton()
+
     if not button then
         setStatus("Auto button not found")
         return false
     end
 
+    -- Lock BEFORE pressing, so no other loop can press it again.
     hatchLocked = true
-    hatchState = "starting"
-    lastHatchActivation = tick()
+    hatchStartedForQuest = questKey
 
-    setStatus("Starting Auto Hatch")
+    setStatus("Activating Auto Hatch once")
     activateButton(button)
 
-    if waitForHatchState(true, HATCH_START_TIMEOUT) then
-        hatchState = "running"
-        setStatus("Auto Hatch running")
-        return true
-    end
-
-    hatchState = "uncertain"
-    setStatus("Waiting for Auto Hatch")
-    return false
-end
-
-local function stopAutoHatch()
-    hatchLocked = true
-    hatchState = "finished"
+    return true
 end
 
 local function runGoldenFallback(goldenKey)
@@ -769,65 +726,37 @@ local function handleGolden(quest)
 end
 
 local function handleEgg(quest)
+    local questKey = getQuestKey(quest)
+
     setStatus("Going to Egg")
 
     if not walkTo(EGG_POSITION) then return end
     if not automation or unloaded or not sameQuest(quest) then return end
 
-    hatchLocked = false
-    hatchState = "idle"
-    lastHatchActivation = 0
+    -- Only reset the hatch lock for a genuinely different egg quest.
+    if hatchStartedForQuest ~= questKey then
+        hatchLocked = false
+    end
 
-    startAutoHatch()
+    -- This can only activate Auto once for this quest.
+    startAutoHatch(quest)
 
-    local stoppedChecks = 0
-    local startedAt = tick()
-
+    -- Do not inspect Stop, restart Auto, or press any hatch toggle here.
     while automation and not unloaded do
         local latest = findQuestById(quest.id)
 
         if not latest or latest.kind ~= "egg" or latest.title ~= quest.title then
-            hatchLocked = true
-            hatchState = "finished"
             setStatus("Egg quest changed")
-            break
+            return
         end
 
         if isQuestClaimable(latest) or questComplete(latest) then
             setStatus("Egg Quest Complete - claiming")
-            hatchLocked = true
-            hatchState = "finished"
             claimQuestUntilConfirmed(quest)
-            break
+            return
         end
 
-        if isAutoHatching() then
-            stoppedChecks = 0
-            hatchLocked = true
-            hatchState = "running"
-        else
-            stoppedChecks += 1
-
-            if hatchState == "starting" then
-                if tick() - lastHatchActivation > HATCH_START_TIMEOUT then
-                    hatchState = "idle"
-                end
-            elseif stoppedChecks >= HATCH_STOP_CONFIRMATIONS then
-                if tick() - lastHatchActivation >= HATCH_RESTART_COOLDOWN then
-                    hatchLocked = false
-                    hatchState = "idle"
-                    stoppedChecks = 0
-                    setStatus("Auto Hatch stopped - restarting once")
-                    startAutoHatch()
-                end
-            end
-        end
-
-        if tick() - startedAt > 3600 then
-            startedAt = tick()
-        end
-
-        task.wait(HATCH_CHECK_DELAY)
+        task.wait(0.25)
     end
 end
 
@@ -881,9 +810,15 @@ task.spawn(function()
             if quest then
                 local key = getQuestKey(quest)
 
+                -- Do not run the same quest handler repeatedly.
                 if key ~= currentQuestKey then
                     currentQuestKey = key
                     busy = true
+
+                    -- A new egg quest gets its own one-time Auto activation.
+                    if quest.kind == "egg" and hatchStartedForQuest ~= key then
+                        hatchLocked = false
+                    end
 
                     task.spawn(function()
                         local success, err = pcall(function()
@@ -901,10 +836,9 @@ task.spawn(function()
                             setStatus("Handler error")
                         end
 
-                        hatchLocked = false
-                        hatchState = "idle"
+                        -- Keep currentQuestKey unchanged.
+                        -- This prevents the same egg quest from restarting.
                         busy = false
-                        currentQuestKey = nil
                     end)
                 end
             else
