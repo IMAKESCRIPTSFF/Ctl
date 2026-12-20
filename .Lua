@@ -1,4 +1,4 @@
---V10
+--V11
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -10,7 +10,9 @@ local TapRemote = Remotes:WaitForChild("Tap")
 
 local TAP_DELAY = 0.05
 local SCAN_DELAY = 0.35
-local HATCH_CHECK_DELAY = 0.1
+local HATCH_CHECK_DELAY = 0.25
+local HATCH_RESTART_COOLDOWN = 2.5
+local HATCH_START_TIMEOUT = 8
 local GOLD_TIMEOUT = 10
 local EGG_RECOVERY_DURATION = 180
 local CLAIM_CHECK_DELAY = 0.15
@@ -26,6 +28,10 @@ local busy = false
 local currentQuestKey = nil
 local goldenRecoveryKey = nil
 local selectedGoldenPet = "cupcake_pup"
+
+local hatchLocked = false
+local lastHatchActivation = 0
+local hatchAttemptId = 0
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "QuestAutomationGUI"
@@ -197,6 +203,7 @@ Close.MouseButton1Click:Connect(function()
     unloaded = true
     automation = false
     autoTap = false
+    hatchLocked = false
     ScreenGui:Destroy()
 end)
 
@@ -447,31 +454,75 @@ local function activateButton(button)
     return success
 end
 
-local function startAutoHatch()
-    if isAutoHatching() then return true end
-    for attempt = 1, 5 do
-        if not automation or unloaded then return false end
-        if isAutoHatching() then return true end
-        local button = getPurpleAutoButton()
-        if button then
-            activateButton(button)
-        else
-            setStatus("Auto button not found - retry " .. attempt .. "/5")
+local function waitForHatchState(expected, timeout)
+    local deadline = tick() + timeout
+    while automation and not unloaded and tick() < deadline do
+        if isAutoHatching() == expected then
+            return true
         end
-        local checkUntil = tick() + 1
-        while tick() < checkUntil do
-            if isAutoHatching() then return true end
-            if not automation or unloaded then return false end
-            task.wait(0.1)
-        end
+        task.wait(HATCH_CHECK_DELAY)
     end
-    setStatus("Auto Hatch failed after 5 attempts")
-    return isAutoHatching()
+    return isAutoHatching() == expected
+end
+
+local function startAutoHatch()
+    if hatchLocked then
+        return isAutoHatching()
+    end
+
+    if isAutoHatching() then
+        hatchLocked = true
+        return true
+    end
+
+    local remaining = HATCH_RESTART_COOLDOWN - (tick() - lastHatchActivation)
+    if remaining > 0 then
+        task.wait(remaining)
+    end
+
+    if not automation or unloaded then return false end
+    if isAutoHatching() then
+        hatchLocked = true
+        return true
+    end
+
+    hatchLocked = true
+    lastHatchActivation = tick()
+    hatchAttemptId += 1
+    local attemptId = hatchAttemptId
+
+    local button = getPurpleAutoButton()
+    if not button then
+        hatchLocked = false
+        setStatus("Auto button not found")
+        return false
+    end
+
+    setStatus("Starting Auto Hatch")
+    activateButton(button)
+
+    local started = waitForHatchState(true, HATCH_START_TIMEOUT)
+
+    if attemptId ~= hatchAttemptId then
+        return false
+    end
+
+    if started then
+        setStatus("Auto Hatch confirmed")
+        return true
+    end
+
+    hatchLocked = false
+    setStatus("Hatch start not confirmed - cooldown")
+    return false
 end
 
 local function stopAutoHatch()
     local stopButton = getStopButton()
-    if stopButton then activateButton(stopButton) end
+    if stopButton then
+        activateButton(stopButton)
+    end
+    hatchLocked = false
 end
 
 local function runEggRecovery(goldenKey)
@@ -561,7 +612,9 @@ local function handleRebirth(quest)
 end
 
 local function useGoldenMachine()
-    pcall(function() Action:InvokeServer("machine", "golden", selectedGoldenPet, 1) end)
+    pcall(function()
+        Action:InvokeServer("machine", "golden", selectedGoldenPet, 1)
+    end)
 end
 
 local function handleGolden(quest)
@@ -634,40 +687,39 @@ local function handleEgg(quest)
     if not walkTo(EGG_POSITION) then return end
     if not automation or unloaded or not sameQuest(quest) then return end
 
-    if isAutoHatching() then
-        setStatus("Auto Hatch active - monitoring")
-    else
-        local button = getPurpleAutoButton()
-        if button then
-            activateButton(button)
-            setStatus("Auto Hatch activation attempted")
-        else
-            setStatus("Auto button not found")
-        end
-    end
+    hatchLocked = false
+    startAutoHatch()
 
     while automation and not unloaded do
         local latest = findQuestById(quest.id)
+
         if not latest or latest.kind ~= "egg" or latest.title ~= quest.title then
             stopAutoHatch()
             setStatus("Egg quest changed")
             break
         end
+
         if isQuestClaimable(latest) or questComplete(latest) then
             setStatus("Egg Quest Complete - claiming")
             stopAutoHatch()
-            claimQuestUntilConfirmed(quest)
+            claimQuestUntilConfirmed(latest)
             break
         end
-        if not isAutoHatching() then
-            local button = getPurpleAutoButton()
-            if button then
-                setStatus("Auto Hatch stopped - immediate restart")
-                activateButton(button)
-            else
-                setStatus("Auto button not found")
+
+        if isAutoHatching() then
+            hatchLocked = true
+        else
+            if hatchLocked then
+                hatchLocked = false
+                setStatus("Hatch cycle ended - waiting cooldown")
+            end
+
+            if tick() - lastHatchActivation >= HATCH_RESTART_COOLDOWN then
+                setStatus("Hatch stopped - restarting")
+                startAutoHatch()
             end
         end
+
         task.wait(HATCH_CHECK_DELAY)
     end
 end
@@ -682,7 +734,9 @@ local function claimAllVisibleQuestButtons()
             if claim and claim.Visible and claim.Active then
                 setStatus("Claiming " .. quest.kind .. " #" .. id)
                 pressQuestClaim(quest)
-                pcall(function() Action:InvokeServer("quest", id) end)
+                pcall(function()
+                    Action:InvokeServer("quest", id)
+                end)
             end
         end
     end
@@ -700,7 +754,9 @@ end)
 task.spawn(function()
     while not unloaded do
         if autoTap then
-            pcall(function() TapRemote:FireServer(4, 1) end)
+            pcall(function()
+                TapRemote:FireServer(4, 1)
+            end)
         end
         task.wait(TAP_DELAY)
     end
@@ -716,6 +772,7 @@ task.spawn(function()
                     currentQuestKey = key
                     quest.seenAt = tick()
                     busy = true
+
                     task.spawn(function()
                         local success, err = pcall(function()
                             if quest.kind == "rebirth" then
@@ -726,10 +783,13 @@ task.spawn(function()
                                 handleEgg(quest)
                             end
                         end)
+
                         if not success then
                             warn("Quest handler error:", err)
                             setStatus("Handler error")
                         end
+
+                        hatchLocked = false
                         busy = false
                         currentQuestKey = nil
                     end)
