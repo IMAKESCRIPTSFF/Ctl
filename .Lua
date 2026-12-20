@@ -1,4 +1,4 @@
---V1
+--v2
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -407,7 +407,7 @@ local function handleRebirth(quest) setStatus("Completing Rebirth")
         end
 
         pcall(function()
-            Action:InvokeServer("rebirth", 1000)
+            Action:InvokeServer("rebirth", 10000)
         end)
 
         task.wait(0.25)
@@ -619,6 +619,7 @@ then local quest = findQuest()
                             setStatus("Handler error")
                         end
 
+                        task.wait(2)
                         busy = false
                         currentQuestKey = nil
                     end)
