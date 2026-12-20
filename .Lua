@@ -1,4 +1,4 @@
---V7
+--V8
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -309,6 +309,43 @@ local function isQuestClaimable(quest)
     return questComplete(quest)
 end
 
+local function getQuestClaimButton(quest)
+    local plate = getQuestPlate()
+    local slot = plate and plate:FindFirstChild("Quest" .. quest.id)
+    local card = slot and slot:FindFirstChild("Card")
+    local claim = card and card:FindFirstChild("Claim", true)
+    if claim and claim:IsA("GuiButton") then
+        return claim
+    end
+    return nil
+end
+
+local function pressQuestClaim(quest)
+    local claim = getQuestClaimButton(quest)
+    if not claim or not claim.Visible or not claim.Active then
+        return false
+    end
+
+    local pressed = false
+    pcall(function()
+        for _, connection in ipairs(getconnections(claim.Activated)) do
+            if connection.Function then
+                connection.Function()
+                pressed = true
+            end
+        end
+    end)
+
+    if not pressed then
+        pcall(function()
+            Action:InvokeServer("quest", quest.id)
+            pressed = true
+        end)
+    end
+
+    return pressed
+end
+
 local function claimQuest(id) pcall(function()
 Action:InvokeServer("quest", id) end) end
 
@@ -329,30 +366,23 @@ local function claimQuestUntilConfirmed(quest)
 
     while automation and not unloaded do
         local latest = findQuest()
-
         if not latest or getQuestKey(latest) ~= key then
             setStatus("Quest claim confirmed")
             return true
         end
 
-        if not questComplete(latest) and not isQuestClaimable(latest) then
-            setStatus("Quest claim confirmed")
-            return true
+        local claim = getQuestClaimButton(latest)
+        if claim and claim.Visible and claim.Active then
+            attempt += 1
+            setStatus("Pressing Claim " .. attempt)
+            pressQuestClaim(latest)
+        elseif questComplete(latest) then
+            setStatus("Waiting for Claim button")
+        else
+            setStatus("Waiting for quest update")
         end
 
-        attempt += 1
-        setStatus("Claim retry " .. attempt)
-        claimQuest(quest.id)
-
-        local checkUntil = tick() + 0.6
-        while automation and not unloaded and tick() < checkUntil do
-            local check = findQuest()
-            if not check or getQuestKey(check) ~= key then
-                setStatus("Quest claim confirmed")
-                return true
-            end
-            task.wait(0.1)
-        end
+        task.wait(0.15)
     end
 
     return false
@@ -540,8 +570,8 @@ local recoveryAlreadyDone = goldenRecoveryKey == goldenKey
                 return
             end
 
-            if questComplete(latest) then
-                setStatus("Golden Quest Complete")
+            if isQuestClaimable(latest) or questComplete(latest) then
+                setStatus("Golden Quest Complete - pressing Claim")
                 claimQuestUntilConfirmed(quest)
                 goldenRecoveryKey = nil
                 return
@@ -581,8 +611,9 @@ local recoveryAlreadyDone = goldenRecoveryKey == goldenKey
             return
         end
 
-        if questComplete(latest) then
-            setStatus("Golden Quest Complete")
+        if isQuestClaimable(latest) or questComplete(latest) then
+            setStatus("Golden Quest Complete - stopping hatch and claiming")
+            stopAutoHatch()
             claimQuestUntilConfirmed(quest)
             goldenRecoveryKey = nil
             return
