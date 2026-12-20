@@ -1,4 +1,4 @@
---V3
+--V4
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -275,24 +275,24 @@ end
 
 local function getQuestKey(quest) return quest.kind .. "_" .. quest.id .. "_" .. quest.title end
 
-local function getStopButton() for _, object in
-ipairs(PlayerGui:GetDescendants()) do if object:IsA("GuiButton") and
-object.Visible then local name = object.Name:lower() local text = ""
+local function getStopButton()
+    local eggCard = PlayerGui:FindFirstChild("EggCard")
+    if not eggCard then return nil end
 
+    for _, object in ipairs(eggCard:GetDescendants()) do
+        if object:IsA("GuiButton") and object.Visible then
+            local name = object.Name:lower()
+            local text = ""
             pcall(function()
                 text = tostring(object.Text):lower()
             end)
-
-            if name == "stop"
-                or name:find("stop")
-                or text == "stop" then
+            if name == "stop" or name:find("stop") or text == "stop" then
                 return object
             end
         end
     end
 
     return nil
-
 end
 
 local function isAutoHatching() return getStopButton() ~= nil end
@@ -514,24 +514,22 @@ end
 local function handleEgg(quest)
     setStatus("Going to Egg")
 
-    if not walkTo(EGG_POSITION) then
-        return
-    end
+    if not walkTo(EGG_POSITION) then return end
+    if not automation or unloaded or not sameQuest(quest) then return end
 
-    if not automation or unloaded or not sameQuest(quest) then
-        return
-    end
-
-    setStatus("Starting Auto Hatch")
+    local lastProgress = nil
+    local lastRestartAt = 0
+    local stoppedSince = nil
     local started = startAutoHatch()
-    local lastProgress = findQuest()
-    lastProgress = lastProgress and (lastProgress.current or lastProgress.progress) or nil
-    local lastProgressAt = tick()
+    local initial = findQuest()
+    if initial and initial.current ~= nil then
+        lastProgress = initial.current
+    end
 
     if started then
-        setStatus("Auto Hatch running - waiting for quest")
+        setStatus("Auto Hatch active - monitoring")
     else
-        setStatus("Auto Hatch click sent - waiting for quest")
+        setStatus("Starting Auto Hatch")
     end
 
     while automation and not unloaded do
@@ -542,50 +540,43 @@ local function handleEgg(quest)
             or latest.id ~= quest.id
             or latest.title ~= quest.title then
             stopAutoHatch()
-            setStatus("Egg quest disappeared")
+            setStatus("Egg quest changed")
             break
         end
 
-        if isQuestClaimable(latest) then
-            setStatus("Egg Quest Claimable - claiming")
+        if isQuestClaimable(latest) or questComplete(latest) then
+            setStatus("Egg Quest Complete - claiming")
             stopAutoHatch()
             claimQuest(quest.id)
             task.wait(0.5)
             break
         end
 
-        local progressNow = latest.current or latest.progress
-        if progressNow ~= lastProgress then
-            lastProgress = progressNow
-            lastProgressAt = tick()
-        elseif tick() - lastProgressAt >= 3 then
-            setStatus("Egg stalled - moving to fallback waypoint")
-            stopAutoHatch()
+        if latest.current ~= nil and latest.current ~= lastProgress then
+            lastProgress = latest.current
+            stoppedSince = nil
+        end
 
-            if not walkTo(FALLBACK_POSITION) then break end
-            if not automation or unloaded or not sameQuest(quest) then break end
-
-            setStatus("Fallback - returning to Golden Machine")
-            if not walkTo(GOLD_POSITION) then break end
-            if not automation or unloaded or not sameQuest(quest) then break end
-
-            useGoldenMachine()
-            task.wait(0.25)
-
-            setStatus("Fallback - returning to Egg")
-            if not walkTo(EGG_POSITION) then break end
-            if not automation or unloaded or not sameQuest(quest) then break end
-
-            setStatus("Retrying Auto Hatch")
-            startAutoHatch()
-            local refreshed = findQuest()
-            lastProgress = refreshed and (refreshed.current or refreshed.progress) or progressNow
-            lastProgressAt = tick()
+        if isAutoHatching() then
+            stoppedSince = nil
+        else
+            if stoppedSince == nil then
+                stoppedSince = tick()
+            elseif tick() - stoppedSince >= 1.5 and tick() - lastRestartAt >= 2 then
+                lastRestartAt = tick()
+                setStatus("Auto Hatch stopped - restarting")
+                local restarted = startAutoHatch()
+                if restarted then
+                    setStatus("Auto Hatch restarted - monitoring")
+                    stoppedSince = nil
+                else
+                    setStatus("Auto Hatch start failed - retrying")
+                end
+            end
         end
 
         task.wait(HATCH_CHECK_DELAY)
     end
-
 end
 
 task.spawn(function() while not unloaded do if autoTap then
