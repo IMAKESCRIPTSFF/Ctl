@@ -1,4 +1,4 @@
---v2
+--V3
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -11,7 +11,7 @@ Remotes:WaitForChild("Tap")
 local TAP_DELAY = 0.05 local SCAN_DELAY = 0.35 local HATCH_CHECK_DELAY = 0.1 local GOLD_TIMEOUT = 10 local EGG_RECOVERY_DURATION = 180
 
 local EGG_POSITION = Vector3.new(34, 4, 130) local GOLD_POSITION =
-Vector3.new(14, 3, 152)
+Vector3.new(14, 3, 152) local FALLBACK_POSITION = Vector3.new(7, 3, 136)
 
 local automation = false local autoTap = false local unloaded = false local busy = false local currentQuestKey = nil
 local goldenRecoveryKey = nil
@@ -329,27 +329,30 @@ end
 
 end
 
-local function startAutoHatch() if isAutoHatching() then return true end
+local function startAutoHatch()
+    if isAutoHatching() then return true end
 
-    local button = getPurpleAutoButton()
-    if not button then
-        setStatus("Auto button not found")
-        return false
-    end
+    for attempt = 1, 5 do
+        if not automation or unloaded then return false end
+        if isAutoHatching() then return true end
 
-    activateButton(button)
-
-    local start = tick()
-
-    while tick() - start < 1 do
-        if isAutoHatching() then
-            return true
+        local button = getPurpleAutoButton()
+        if button then
+            activateButton(button)
+        else
+            setStatus("Auto button not found - retry " .. attempt .. "/5")
         end
-        task.wait(0.05)
+
+        local checkUntil = tick() + 1
+        while tick() < checkUntil do
+            if isAutoHatching() then return true end
+            if not automation or unloaded then return false end
+            task.wait(0.1)
+        end
     end
 
+    setStatus("Auto Hatch failed after 5 attempts")
     return isAutoHatching()
-
 end
 
 local function stopAutoHatch() local stopButton = getStopButton()
@@ -360,16 +363,22 @@ local function stopAutoHatch() local stopButton = getStopButton()
 
 end
 
-local function runEggRecovery(goldenKey) setStatus("Egg recovery: 3 minutes")
+local function runEggRecovery(goldenKey) setStatus("Fallback route: waypoint")
 
-    if not walkTo(EGG_POSITION) then
-        return false
-    end
+    if not walkTo(FALLBACK_POSITION) then return false end
+    if not automation or unloaded then return false end
 
-    if not automation or unloaded then
-        return false
-    end
+    setStatus("Fallback route: Golden Machine")
+    if not walkTo(GOLD_POSITION) then return false end
+    if not automation or unloaded then return false end
+    pcall(function() Action:InvokeServer("machine", "golden", "marshmallow_sheep", 1) end)
+    task.wait(0.25)
 
+    setStatus("Fallback route: Egg")
+    if not walkTo(EGG_POSITION) then return false end
+    if not automation or unloaded then return false end
+
+    setStatus("Egg recovery: 3 minutes")
     startAutoHatch()
 
     local recoveryEnd = tick() + EGG_RECOVERY_DURATION
@@ -550,29 +559,24 @@ local function handleEgg(quest)
             lastProgress = progressNow
             lastProgressAt = tick()
         elseif tick() - lastProgressAt >= 3 then
-            setStatus("No egg progress - returning to Golden Machine")
+            setStatus("Egg stalled - moving to fallback waypoint")
             stopAutoHatch()
 
-            if not walkTo(GOLD_POSITION) then
-                break
-            end
+            if not walkTo(FALLBACK_POSITION) then break end
+            if not automation or unloaded or not sameQuest(quest) then break end
 
-            if not automation or unloaded or not sameQuest(quest) then
-                break
-            end
+            setStatus("Fallback - returning to Golden Machine")
+            if not walkTo(GOLD_POSITION) then break end
+            if not automation or unloaded or not sameQuest(quest) then break end
 
             useGoldenMachine()
             task.wait(0.25)
 
-            setStatus("Returning to Egg")
-            if not walkTo(EGG_POSITION) then
-                break
-            end
+            setStatus("Fallback - returning to Egg")
+            if not walkTo(EGG_POSITION) then break end
+            if not automation or unloaded or not sameQuest(quest) then break end
 
-            if not automation or unloaded or not sameQuest(quest) then
-                break
-            end
-
+            setStatus("Retrying Auto Hatch")
             startAutoHatch()
             local refreshed = findQuest()
             lastProgress = refreshed and (refreshed.current or refreshed.progress) or progressNow
@@ -619,7 +623,6 @@ then local quest = findQuest()
                             setStatus("Handler error")
                         end
 
-                        task.wait(2)
                         busy = false
                         currentQuestKey = nil
                     end)
