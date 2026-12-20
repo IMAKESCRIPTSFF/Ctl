@@ -1,4 +1,4 @@
---V9
+--V10
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -475,28 +475,75 @@ local function stopAutoHatch()
 end
 
 local function runEggRecovery(goldenKey)
-    setStatus("Fallback route: waypoint")
+    setStatus("Fallback: moving to waypoint")
     if not walkTo(FALLBACK_POSITION) then return false end
     if not automation or unloaded then return false end
-    setStatus("Fallback route: Golden Machine")
+
+    setStatus("Fallback: returning to Golden Machine")
     if not walkTo(GOLD_POSITION) then return false end
     if not automation or unloaded then return false end
-    pcall(function() Action:InvokeServer("machine", "golden", selectedGoldenPet, 1) end)
-    task.wait(0.25)
-    setStatus("Fallback route: Egg")
+
+    setStatus("Fallback: retrying Golden Machine")
+    pcall(function()
+        Action:InvokeServer("machine", "golden", selectedGoldenPet, 1)
+    end)
+
+    local retryDeadline = tick() + GOLD_TIMEOUT
+    while automation and not unloaded and tick() < retryDeadline do
+        local latest = findQuestById(goldenKey.id)
+        if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= goldenKey.key then
+            goldenRecoveryKey = nil
+            setStatus("Golden quest completed")
+            return true
+        end
+        if isQuestClaimable(latest) or questComplete(latest) then
+            setStatus("Golden quest complete - claiming")
+            claimQuestUntilConfirmed(latest)
+            goldenRecoveryKey = nil
+            return true
+        end
+        task.wait(0.1)
+    end
+
+    local latest = findQuestById(goldenKey.id)
+    if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= goldenKey.key then
+        goldenRecoveryKey = nil
+        return true
+    end
+    if isQuestClaimable(latest) or questComplete(latest) then
+        claimQuestUntilConfirmed(latest)
+        goldenRecoveryKey = nil
+        return true
+    end
+
+    setStatus("Golden retry failed - moving to Egg")
     if not walkTo(EGG_POSITION) then return false end
     if not automation or unloaded then return false end
+
     setStatus("Egg recovery: 3 minutes")
     startAutoHatch()
     local recoveryEnd = tick() + EGG_RECOVERY_DURATION
     while automation and not unloaded and tick() < recoveryEnd do
+        local current = findQuestById(goldenKey.id)
+        if not current or current.kind ~= "golden" or getQuestKey(current) ~= goldenKey.key then
+            stopAutoHatch()
+            goldenRecoveryKey = nil
+            return true
+        end
+        if isQuestClaimable(current) or questComplete(current) then
+            stopAutoHatch()
+            claimQuestUntilConfirmed(current)
+            goldenRecoveryKey = nil
+            return true
+        end
         setStatus("Egg recovery: " .. math.max(0, math.ceil(recoveryEnd - tick())) .. "s")
         task.wait(HATCH_CHECK_DELAY)
     end
+
     if unloaded or not automation then return false end
     stopAutoHatch()
-    goldenRecoveryKey = goldenKey
-    setStatus("Recovery finished - retrying Golden")
+    goldenRecoveryKey = {id = goldenKey.id, key = goldenKey.key}
+    setStatus("Egg recovery finished - retrying Golden")
     return true
 end
 
@@ -518,53 +565,68 @@ local function useGoldenMachine()
 end
 
 local function handleGolden(quest)
-    local goldenKey = getQuestKey(quest)
-    local recoveryAlreadyDone = goldenRecoveryKey == goldenKey
+    local goldenKey = {id = quest.id, key = getQuestKey(quest)}
+    local recoveryAlreadyDone = goldenRecoveryKey
+        and goldenRecoveryKey.id == goldenKey.id
+        and goldenRecoveryKey.key == goldenKey.key
+
     setStatus("Going to Golden Machine")
     if not walkTo(GOLD_POSITION) then return end
     if not automation or unloaded or not sameQuest(quest) then return end
 
-    if not recoveryAlreadyDone then
-        local deadline = quest.seenAt + GOLD_TIMEOUT
-        if tick() < deadline then
-            setStatus("Using Golden Machine")
-            useGoldenMachine()
-        end
-        while automation and not unloaded and tick() < deadline do
-            local latest = findQuestById(quest.id)
-            if not latest or latest.kind ~= "golden" or latest.title ~= quest.title then return end
-            if isQuestClaimable(latest) or questComplete(latest) then
-                setStatus("Golden Quest Complete - pressing Claim")
-                claimQuestUntilConfirmed(quest)
-                goldenRecoveryKey = nil
-                return
-            end
-            task.wait(0.1)
-        end
-        local latest = findQuestById(quest.id)
-        if latest and latest.kind == "golden" and not questComplete(latest) then
-            local recovered = runEggRecovery(goldenKey)
-            if recovered then return end
-        end
+    local latest = findQuestById(quest.id)
+    if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= goldenKey.key then
+        return
+    end
+    if isQuestClaimable(latest) or questComplete(latest) then
+        setStatus("Golden quest complete - claiming")
+        claimQuestUntilConfirmed(latest)
+        goldenRecoveryKey = nil
         return
     end
 
-    setStatus("Retrying Golden Machine")
+    if recoveryAlreadyDone then
+        setStatus("Retrying Golden Machine after recovery")
+    else
+        setStatus("Using Golden Machine")
+    end
+
     useGoldenMachine()
-    while automation and not unloaded do
-        local latest = findQuestById(quest.id)
-        if not latest or latest.kind ~= "golden" or latest.title ~= quest.title then
+
+    local deadline = tick() + GOLD_TIMEOUT
+    while automation and not unloaded and tick() < deadline do
+        latest = findQuestById(quest.id)
+        if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= goldenKey.key then
             goldenRecoveryKey = nil
             return
         end
         if isQuestClaimable(latest) or questComplete(latest) then
-            setStatus("Golden Quest Complete - claiming")
-            claimQuestUntilConfirmed(quest)
+            setStatus("Golden quest complete - claiming")
+            claimQuestUntilConfirmed(latest)
             goldenRecoveryKey = nil
             return
         end
-        task.wait(0.25)
+        task.wait(0.1)
     end
+
+    latest = findQuestById(quest.id)
+    if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= goldenKey.key then
+        goldenRecoveryKey = nil
+        return
+    end
+    if isQuestClaimable(latest) or questComplete(latest) then
+        claimQuestUntilConfirmed(latest)
+        goldenRecoveryKey = nil
+        return
+    end
+
+    if recoveryAlreadyDone then
+        setStatus("Golden retry did not complete")
+        return
+    end
+
+    setStatus("Golden not completed - starting fallback")
+    runEggRecovery(goldenKey)
 end
 
 local function handleEgg(quest)
