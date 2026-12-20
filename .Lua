@@ -1,4 +1,4 @@
---V6
+--V4 
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -15,7 +15,6 @@ Vector3.new(14, 3, 152) local FALLBACK_POSITION = Vector3.new(7, 3, 136)
 
 local automation = false local autoTap = false local unloaded = false local busy = false local currentQuestKey = nil
 local goldenRecoveryKey = nil
-local selectedGoldenPet = "cupcake_pup"
 
 local ScreenGui = Instance.new("ScreenGui") ScreenGui.Name =
 "QuestAutomationGUI" ScreenGui.ResetOnSpawn = false
@@ -59,51 +58,11 @@ button.TextSize = 12 button.Parent = Main Instance.new("UICorner",
 button).CornerRadius = UDim.new(0, 7) return button end
 
 local QuestButton = makeButton("QUEST AUTOMATION: OFF", 40) local
-TapButton = makeButton("AUTO TAP: OFF", 78) local PetButton =
-makeButton("GOLDEN PET: cupcake_pup", 116) local MinButton =
-makeButton("MINIMIZE", 154)
-Main.Size = UDim2.new(0, 230, 0, 210)
-
-local PetPage = Instance.new("Frame")
-PetPage.Size = UDim2.new(0, 220, 0, 142)
-PetPage.AnchorPoint = Vector2.new(0.5, 0.5)
-PetPage.Position = UDim2.fromScale(0.5, 0.5)
-PetPage.BackgroundColor3 = Color3.fromRGB(25, 27, 34)
-PetPage.BorderSizePixel = 0
-PetPage.Visible = false
-PetPage.Active = true
-PetPage.Draggable = true
-PetPage.Parent = ScreenGui
-Instance.new("UICorner", PetPage).CornerRadius = UDim.new(0, 10)
-local PetPageStroke = Instance.new("UIStroke")
-PetPageStroke.Color = Color3.fromRGB(75, 85, 105)
-PetPageStroke.Parent = PetPage
-local PetTitle = makeLabel(PetPage, "SELECT GOLDEN MACHINE PET", UDim2.new(1, -16, 0, 26), UDim2.new(0, 8, 0, 5), Color3.fromRGB(130, 190, 255))
-PetTitle.Font = Enum.Font.GothamBold
-local function makePetOption(text, petId, y)
-    local option = Instance.new("TextButton")
-    option.Size = UDim2.new(1, -20, 0, 36)
-    option.Position = UDim2.new(0, 10, 0, y)
-    option.BackgroundColor3 = Color3.fromRGB(48, 54, 67)
-    option.TextColor3 = Color3.fromRGB(245, 245, 245)
-    option.Text = text
-    option.Font = Enum.Font.GothamBold
-    option.TextSize = 12
-    option.Parent = PetPage
-    Instance.new("UICorner", option).CornerRadius = UDim.new(0, 7)
-    option.MouseButton1Click:Connect(function()
-        selectedGoldenPet = petId
-        PetButton.Text = "GOLDEN PET: " .. selectedGoldenPet
-        setStatus("Golden pet set: " .. selectedGoldenPet)
-        PetPage.Visible = false
-    end)
-    return option
-end
-local CupcakeOption = makePetOption("CUPCAKE PUP", "cupcake_pup", 38)
-local MarshmallowOption = makePetOption("MARSHMALLOW SHEEP", "marshmallow_sheep", 82)
+TapButton = makeButton("AUTO TAP: OFF", 78) local MinButton =
+makeButton("MINIMIZE", 116)
 
 local Status = makeLabel( Main, "Status: Idle", UDim2.new(1, -20, 0,
-20), UDim2.new(0, 10, 0, 184), Color3.fromRGB(170, 180, 195) )
+20), UDim2.new(0, 10, 0, 143), Color3.fromRGB(170, 180, 195) )
 Status.TextXAlignment = Enum.TextXAlignment.Left Status.TextSize = 10
 
 local Restore = Instance.new("TextButton") Restore.Size = UDim2.new(0,
@@ -131,11 +90,6 @@ TapButton.MouseButton1Click:Connect(function() autoTap = not autoTap
 TapButton.Text = "AUTO TAP:" .. (autoTap and "ON" or "OFF")
 TapButton.BackgroundColor3 = autoTap and Color3.fromRGB(35, 115, 75) or
 Color3.fromRGB(48, 54, 67) end)
-
-
-PetButton.MouseButton1Click:Connect(function()
-    PetPage.Visible = true
-end)
 
 MinButton.MouseButton1Click:Connect(function() Main.Visible = false
 Restore.Visible = true end)
@@ -417,7 +371,7 @@ local function runEggRecovery(goldenKey) setStatus("Fallback route: waypoint")
     setStatus("Fallback route: Golden Machine")
     if not walkTo(GOLD_POSITION) then return false end
     if not automation or unloaded then return false end
-    pcall(function() Action:InvokeServer("machine", "golden", selectedGoldenPet, 1) end)
+    pcall(function() Action:InvokeServer("machine", "golden", "marshmallow_sheep", 1) end)
     task.wait(0.25)
 
     setStatus("Fallback route: Egg")
@@ -471,7 +425,7 @@ local function handleRebirth(quest) setStatus("Completing Rebirth")
 end
 
 local function useGoldenMachine() pcall(function() Action:InvokeServer(
-"machine", "golden", selectedGoldenPet, 1 ) end) end
+"machine", "golden", "marshmallow_sheep", 1 ) end) end
 
 local function handleGolden(quest) local goldenKey = getQuestKey(quest)
 local recoveryAlreadyDone = goldenRecoveryKey == goldenKey
