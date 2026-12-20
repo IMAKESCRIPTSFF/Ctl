@@ -1,3 +1,4 @@
+--V1
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -514,6 +515,9 @@ local function handleEgg(quest)
 
     setStatus("Starting Auto Hatch")
     local started = startAutoHatch()
+    local lastProgress = findQuest()
+    lastProgress = lastProgress and (lastProgress.current or lastProgress.progress) or nil
+    local lastProgressAt = tick()
 
     if started then
         setStatus("Auto Hatch running - waiting for quest")
@@ -539,6 +543,40 @@ local function handleEgg(quest)
             claimQuest(quest.id)
             task.wait(0.5)
             break
+        end
+
+        local progressNow = latest.current or latest.progress
+        if progressNow ~= lastProgress then
+            lastProgress = progressNow
+            lastProgressAt = tick()
+        elseif tick() - lastProgressAt >= 3 then
+            setStatus("No egg progress - returning to Golden Machine")
+            stopAutoHatch()
+
+            if not walkTo(GOLD_POSITION) then
+                break
+            end
+
+            if not automation or unloaded or not sameQuest(quest) then
+                break
+            end
+
+            useGoldenMachine()
+            task.wait(0.25)
+
+            setStatus("Returning to Egg")
+            if not walkTo(EGG_POSITION) then
+                break
+            end
+
+            if not automation or unloaded or not sameQuest(quest) then
+                break
+            end
+
+            startAutoHatch()
+            local refreshed = findQuest()
+            lastProgress = refreshed and (refreshed.current or refreshed.progress) or progressNow
+            lastProgressAt = tick()
         end
 
         task.wait(HATCH_CHECK_DELAY)
@@ -595,6 +633,5 @@ then local quest = findQuest()
     end
 
 end)
-
 
 setStatus("Ready")
