@@ -1,4 +1,4 @@
---V5
+--V6
 local Players = game:GetService("Players") local ReplicatedStorage =
 game:GetService("ReplicatedStorage")
 
@@ -71,7 +71,6 @@ PetPage.Position = UDim2.fromScale(0.5, 0.5)
 PetPage.BackgroundColor3 = Color3.fromRGB(25, 27, 34)
 PetPage.BorderSizePixel = 0
 PetPage.Visible = false
-PetPage.ZIndex = 20
 PetPage.Active = true
 PetPage.Draggable = true
 PetPage.Parent = ScreenGui
@@ -81,7 +80,6 @@ PetPageStroke.Color = Color3.fromRGB(75, 85, 105)
 PetPageStroke.Parent = PetPage
 local PetTitle = makeLabel(PetPage, "SELECT GOLDEN MACHINE PET", UDim2.new(1, -16, 0, 26), UDim2.new(0, 8, 0, 5), Color3.fromRGB(130, 190, 255))
 PetTitle.Font = Enum.Font.GothamBold
-PetTitle.ZIndex = 21
 local function makePetOption(text, petId, y)
     local option = Instance.new("TextButton")
     option.Size = UDim2.new(1, -20, 0, 36)
@@ -91,18 +89,18 @@ local function makePetOption(text, petId, y)
     option.Text = text
     option.Font = Enum.Font.GothamBold
     option.TextSize = 12
-    option.ZIndex = 21
     option.Parent = PetPage
     Instance.new("UICorner", option).CornerRadius = UDim.new(0, 7)
     option.MouseButton1Click:Connect(function()
         selectedGoldenPet = petId
         PetButton.Text = "GOLDEN PET: " .. selectedGoldenPet
+        setStatus("Golden pet set: " .. selectedGoldenPet)
         PetPage.Visible = false
     end)
     return option
 end
-makePetOption("CUPCAKE PUP", "cupcake_pup", 38)
-makePetOption("MARSHMALLOW SHEEP", "marshmallow_sheep", 82)
+local CupcakeOption = makePetOption("CUPCAKE PUP", "cupcake_pup", 38)
+local MarshmallowOption = makePetOption("MARSHMALLOW SHEEP", "marshmallow_sheep", 82)
 
 local Status = makeLabel( Main, "Status: Idle", UDim2.new(1, -20, 0,
 20), UDim2.new(0, 10, 0, 184), Color3.fromRGB(170, 180, 195) )
