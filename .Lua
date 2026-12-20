@@ -1,5 +1,4 @@
---V13
-
+--V14
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -360,6 +359,7 @@ end
 local function findQuestById(id)
     local plate = getQuestPlate()
     if not plate then return nil end
+
     return makeQuestFromSlot(plate:FindFirstChild("Quest" .. id), id)
 end
 
@@ -399,6 +399,7 @@ local function isQuestClaimable(quest)
     if not quest then return false end
 
     local claim = getQuestClaimButton(quest)
+
     if claim then
         return claim.Visible and claim.Active
     end
@@ -485,9 +486,8 @@ local function claimQuestUntilConfirmed(quest)
 end
 
 -- EGG AUTO HATCH
--- No Stop button detection.
--- No restart logic.
--- Auto is activated once for this quest key only.
+-- Uses the normal GuiButton activation method.
+-- No Stop detection and no restart loop.
 
 local function getPurpleAutoButton()
     local eggCard = PlayerGui:FindFirstChild("EggCard")
@@ -504,17 +504,12 @@ local function getPurpleAutoButton()
 end
 
 local function activateButton(button)
-    if not button then return false end
+    if not button or not button:IsA("GuiButton") then
+        return false
+    end
 
     local success = pcall(function()
-        local connections = getconnections(button.Activated)
-
-        for _, connection in ipairs(connections) do
-            if connection.Function then
-                connection.Function()
-                break
-            end
-        end
+        button:Activate()
     end)
 
     return success
@@ -539,14 +534,24 @@ local function startAutoHatch(quest)
         return false
     end
 
-    -- Lock BEFORE pressing, so no other loop can press it again.
+    if not button:IsA("GuiButton") then
+        setStatus("Auto button is not a GuiButton")
+        return false
+    end
+
+    -- Lock before activation to prevent duplicate presses.
     hatchLocked = true
     hatchStartedForQuest = questKey
 
     setStatus("Activating Auto Hatch once")
-    activateButton(button)
 
-    return true
+    if activateButton(button) then
+        setStatus("Auto Hatch activated")
+        return true
+    end
+
+    setStatus("Auto Hatch activation failed")
+    return false
 end
 
 local function runGoldenFallback(goldenKey)
@@ -556,6 +561,7 @@ local function runGoldenFallback(goldenKey)
     if not automation or unloaded then return false end
 
     setStatus("Fallback: returning to Golden Machine")
+
     if not walkTo(GOLD_POSITION) then return false end
     if not automation or unloaded then return false end
 
@@ -733,15 +739,12 @@ local function handleEgg(quest)
     if not walkTo(EGG_POSITION) then return end
     if not automation or unloaded or not sameQuest(quest) then return end
 
-    -- Only reset the hatch lock for a genuinely different egg quest.
     if hatchStartedForQuest ~= questKey then
         hatchLocked = false
     end
 
-    -- This can only activate Auto once for this quest.
     startAutoHatch(quest)
 
-    -- Do not inspect Stop, restart Auto, or press any hatch toggle here.
     while automation and not unloaded do
         local latest = findQuestById(quest.id)
 
@@ -810,12 +813,10 @@ task.spawn(function()
             if quest then
                 local key = getQuestKey(quest)
 
-                -- Do not run the same quest handler repeatedly.
                 if key ~= currentQuestKey then
                     currentQuestKey = key
                     busy = true
 
-                    -- A new egg quest gets its own one-time Auto activation.
                     if quest.kind == "egg" and hatchStartedForQuest ~= key then
                         hatchLocked = false
                     end
@@ -836,13 +837,12 @@ task.spawn(function()
                             setStatus("Handler error")
                         end
 
-                        -- Keep currentQuestKey unchanged.
-                        -- This prevents the same egg quest from restarting.
                         busy = false
                     end)
                 end
             else
-                currentQuestKey = nil
+                -- Preserve the current quest key through temporary UI gaps.
+                -- This prevents the same egg quest from being restarted.
                 goldenRecoveryKey = nil
             end
         end
