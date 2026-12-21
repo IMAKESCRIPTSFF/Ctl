@@ -1,4 +1,4 @@
---V17
+--V18
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -33,7 +33,7 @@ local ROUTE_POSITIONS = {
     Vector3.new(1, 8, 2308),
     Vector3.new(5, 3, 128),
 }
-local ROUTE_STAY_TIME = 2
+local ROUTE_STAY_TIME = 0.5
 local routeRunning = true
 
 local EGG_POSITION = Vector3.new(34, 4, 130)
@@ -231,8 +231,8 @@ QuestButton.BackgroundColor3 = ON_COLOR
 TapButton.BackgroundColor3 = ON_COLOR
 local PetButton = makeButton("GOLDEN PET: cupcake_pup", 139)
 local MinButton = makeButton("MINIMIZE HUB", 182)
-local YButton = makeButton("Y HATCH: OFF", 225)
-YButton.BackgroundColor3 = OFF_COLOR
+local TeleportButton = makeButton("AUTO TELEPORT: OFF", 225)
+TeleportButton.BackgroundColor3 = OFF_COLOR
 
 local StatusPanel = Instance.new("Frame")
 StatusPanel.Size = UDim2.new(1, -28, 0, 25)
@@ -684,32 +684,8 @@ end
 
 task.spawn(function()
 
-    for index, position in ipairs(ROUTE_POSITIONS) do
-        if unloaded or not automation then break end
-        setStatus(string.format("Route %d/%d - teleporting", index, #ROUTE_POSITIONS))
-
-        local arrived = false
-        for _ = 1, 3 do
-            if unloaded or not automation then break end
-            if teleportToPosition(position) then
-                arrived = true
-                break
-            end
-            task.wait(0.5)
-        end
-
-        if arrived then
-            setStatus(string.format("Route %d/%d - waiting %ds", index, #ROUTE_POSITIONS, ROUTE_STAY_TIME))
-            task.wait(ROUTE_STAY_TIME)
-        else
-            setStatus(string.format("Route %d/%d - teleport blocked, skipping", index, #ROUTE_POSITIONS))
-            task.wait(1)
-        end
-    end
-
     if not unloaded and automation then
-        local ok = goTo(EGG_POSITION, "Route done - teleporting to Egg")
-        if ok then setStatus("Route done - quests resuming") end
+        goTo(EGG_POSITION, "Teleporting to Egg")
     end
     routeRunning = false
 end)
@@ -1000,14 +976,14 @@ local function isAutoHatching()
 end
 
 local function startAutoHatch()
-    if unloaded or not automation then return false end
+    if unloaded or not automation or routeRunning then return false end
     ySpamActive = true
 
     if not ySpamThreadRunning then
         ySpamThreadRunning = true
         task.spawn(function()
             while ySpamActive and not unloaded and automation do
-                if isNearEgg() then
+                if isNearEgg() and not routeRunning then
                     pressHatchKey()
                 end
                 task.wait(HATCH_KEY_DELAY)
@@ -1025,20 +1001,99 @@ local function stopAutoHatch()
     return true
 end
 
-local manualYHatch = false
+local ROUTE_INTERVAL = 900
+local autoTeleport = false
+local nextRouteAt = 0
 
-YButton.MouseButton1Click:Connect(function()
-    manualYHatch = not manualYHatch
-    YButton.Text = "Y HATCH: " .. (manualYHatch and "ON" or "OFF")
-    YButton.BackgroundColor3 = manualYHatch and ON_COLOR or OFF_COLOR
+local function routeTeleport(position)
+    local character = Player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root or not root.Parent then return false end
+    local target = CFrame.new(position + Vector3.new(0, 3, 0))
+    pcall(function() character:PivotTo(target) end)
+    pcall(function() root.CFrame = target end)
+    if root.Parent then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+    task.wait(0.12)
+    return root.Parent ~= nil and (root.Position - target.Position).Magnitude <= 12
+end
+
+local function runTeleportRoute()
+    routeRunning = true
+
+    local character = Player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local returnCFrame = root and root.CFrame
+
+    pcall(function() stopAutoHatch(2) end)
+
+    for index, position in ipairs(ROUTE_POSITIONS) do
+        if unloaded or not autoTeleport then break end
+        setStatus(string.format("Teleport route %d/%d", index, #ROUTE_POSITIONS))
+
+        local arrived = false
+        for _ = 1, 3 do
+            if unloaded or not autoTeleport then break end
+            if routeTeleport(position) then
+                arrived = true
+                break
+            end
+            task.wait(0.2)
+        end
+
+        if arrived then
+            task.wait(ROUTE_STAY_TIME)
+        else
+            setStatus(string.format("Teleport route %d/%d blocked - skipping", index, #ROUTE_POSITIONS))
+            task.wait(0.3)
+        end
+    end
+
+    if returnCFrame and not unloaded then
+        local character2 = Player.Character
+        local root2 = character2 and character2:FindFirstChild("HumanoidRootPart")
+        if root2 and root2.Parent then
+            pcall(function() character2:PivotTo(returnCFrame) end)
+            pcall(function() root2.CFrame = returnCFrame end)
+            root2.AssemblyLinearVelocity = Vector3.zero
+            root2.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+
+    setStatus("Teleport route done - quests resuming")
+    routeRunning = false
+end
+
+TeleportButton.MouseButton1Click:Connect(function()
+    autoTeleport = not autoTeleport
+    TeleportButton.BackgroundColor3 = autoTeleport and ON_COLOR or OFF_COLOR
+    if autoTeleport then
+        nextRouteAt = 0
+        TeleportButton.Text = "AUTO TELEPORT: ON"
+    else
+        TeleportButton.Text = "AUTO TELEPORT: OFF"
+    end
 end)
 
 task.spawn(function()
     while not unloaded do
-        if manualYHatch then
-            pressHatchKey()
+        if autoTeleport then
+            if not routeRunning and tick() >= nextRouteAt then
+                local ok, err = pcall(runTeleportRoute)
+                if not ok then
+                    warn("Teleport route error:", err)
+                    routeRunning = false
+                end
+                nextRouteAt = tick() + ROUTE_INTERVAL
+            end
+            if not routeRunning then
+                local remaining = math.max(0, math.floor(nextRouteAt - tick()))
+                TeleportButton.Text = string.format("AUTO TELEPORT: ON (%d:%02d)", remaining // 60, remaining % 60)
+            end
         end
-        task.wait(HATCH_KEY_DELAY)
+        task.wait(1)
     end
 end)
 
