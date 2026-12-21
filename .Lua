@@ -1,4 +1,4 @@
---V16
+--V17
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -119,7 +119,7 @@ end
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(290, 286)
+Main.Size = UDim2.fromOffset(290, 330)
 Main.AnchorPoint = Vector2.new(0.5, 0.5)
 Main.Position = UDim2.fromScale(0.5, 0.5)
 Main.BackgroundColor3 = Color3.fromRGB(10, 11, 15)
@@ -231,6 +231,8 @@ QuestButton.BackgroundColor3 = ON_COLOR
 TapButton.BackgroundColor3 = ON_COLOR
 local PetButton = makeButton("GOLDEN PET: cupcake_pup", 139)
 local MinButton = makeButton("MINIMIZE HUB", 182)
+local YButton = makeButton("Y HATCH: OFF", 225)
+YButton.BackgroundColor3 = OFF_COLOR
 
 local StatusPanel = Instance.new("Frame")
 StatusPanel.Size = UDim2.new(1, -28, 0, 25)
@@ -251,7 +253,7 @@ local InventoryDisplay = makeLabel(
     Main,
     "INVENTORY: --/--  |  FREE: --",
     UDim2.new(1, -28, 0, 22),
-    UDim2.fromOffset(14, 220),
+    UDim2.fromOffset(14, 268),
     Color3.fromRGB(245, 247, 252)
 )
 InventoryDisplay.Font = Enum.Font.GothamBold
@@ -1022,6 +1024,23 @@ local function stopAutoHatch()
     ySpamActive = false
     return true
 end
+
+local manualYHatch = false
+
+YButton.MouseButton1Click:Connect(function()
+    manualYHatch = not manualYHatch
+    YButton.Text = "Y HATCH: " .. (manualYHatch and "ON" or "OFF")
+    YButton.BackgroundColor3 = manualYHatch and ON_COLOR or OFF_COLOR
+end)
+
+task.spawn(function()
+    while not unloaded do
+        if manualYHatch then
+            pressHatchKey()
+        end
+        task.wait(HATCH_KEY_DELAY)
+    end
+end)
 
 local function handleRebirth(quest)
     setStatus("Completing Rebirth")
