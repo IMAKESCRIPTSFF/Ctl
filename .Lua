@@ -1,4 +1,4 @@
---V18
+--V19
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -24,6 +24,10 @@ local GOLDEN_FAILURES_BEFORE_RECOVERY = 4
 local RECOVERY_FREE_TARGET = 50
 local GOLD_WAIT_BEFORE_ROLL = 5
 local HATCH_FALLBACK_DURATION = 180
+
+local GOLD_PAUSE_EVERY = 10
+local GOLD_PAUSE_DURATION = 3
+local goldenRollCount = 0
 
 local ROUTE_POSITIONS = {
     Vector3.new(31, 5, 329),
@@ -1158,7 +1162,14 @@ local function tryGoldenRolls(quest, key, attempts, label)
         setStatus(string.format("%s %d/%d", label, attempt, attempts))
         useGoldenMachine()
 
-        local deadline = tick() + GOLD_RETRY_INTERVAL
+        goldenRollCount += 1
+        local waitTime = GOLD_RETRY_INTERVAL
+        if goldenRollCount % GOLD_PAUSE_EVERY == 0 then
+            waitTime = GOLD_PAUSE_DURATION
+            setStatus(string.format("Roll #%d - staying at machine for %ds", goldenRollCount, GOLD_PAUSE_DURATION))
+        end
+
+        local deadline = tick() + waitTime
         while automation and not unloaded and tick() < deadline do
             local result = goldenStatus(quest, key)
             if result then return result end
