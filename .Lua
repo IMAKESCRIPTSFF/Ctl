@@ -1,4 +1,4 @@
---V15
+--V16
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,7 +8,6 @@ local Remotes = ReplicatedStorage:WaitForChild("ClimbRemotes")
 local Action = Remotes:WaitForChild("Action")
 local TapRemote = Remotes:WaitForChild("Tap")
 
--- PetsWindow.newCount() reports pets added while the inventory UI is closed.
 local PetsWindow = nil
 pcall(function()
     PetsWindow = require(ReplicatedStorage:WaitForChild("ClimbClient"):WaitForChild("PetsWindow"))
@@ -21,13 +20,11 @@ local GOLD_RETRY_INTERVAL = 1.5
 local CLAIM_CHECK_DELAY = 0.15
 local INVENTORY_POLL_DELAY = 0.5
 
--- Golden quest flow settings
-local GOLDEN_FAILURES_BEFORE_RECOVERY = 4   -- more than 3 failures -> recovery
-local RECOVERY_FREE_TARGET = 50             -- hatch until this many (or fewer) slots are FREE
-local GOLD_WAIT_BEFORE_ROLL = 5             -- seconds to wait at the machine before rolling again
-local HATCH_FALLBACK_DURATION = 180         -- only used if the inventory counter cannot be read
+local GOLDEN_FAILURES_BEFORE_RECOVERY = 4
+local RECOVERY_FREE_TARGET = 50
+local GOLD_WAIT_BEFORE_ROLL = 5
+local HATCH_FALLBACK_DURATION = 180
 
--- Startup route: quests stay paused until every stop has been visited, in order.
 local ROUTE_POSITIONS = {
     Vector3.new(31, 5, 329),
     Vector3.new(-27, 4, 929),
@@ -36,8 +33,8 @@ local ROUTE_POSITIONS = {
     Vector3.new(1, 8, 2308),
     Vector3.new(5, 3, 128),
 }
-local ROUTE_STAY_TIME = 2        -- seconds to stay at each stop
-local routeRunning = true        -- quest handling waits while this is true
+local ROUTE_STAY_TIME = 2
+local routeRunning = true
 
 local EGG_POSITION = Vector3.new(34, 4, 130)
 local GOLD_POSITION = Vector3.new(14, 3, 152)
@@ -49,13 +46,11 @@ local busy = false
 local currentQuestKey = nil
 local selectedGoldenPet = "cupcake_pup"
 local cupcakeAutoDeleteEnabled = false
--- Golden Machine rolls consume pets and hand back one, so pets reported by newCount
--- around a roll are not real net additions. Counting is paused until this time.
+
 local inventoryFrozenUntil = 0
--- True after a successful Golden roll: the pet count is an estimate until BagText refreshes.
+
 local inventoryDirty = false
 
--- DEBUG: list what the game's PetsWindow module exposes, to find a real bag counter.
 task.spawn(function()
     task.wait(2)
     if type(PetsWindow) == "table" then
@@ -73,10 +68,9 @@ end)
 local inventoryCountCache = nil
 local inventoryCapacityCache = nil
 local lastDisplayedInventoryCount = nil
-local newCountMode = nil -- "delta" or "cumulative", detected from two immediate reads
+local newCountMode = nil
 local lastCumulativeNewCount = 0
 
---// SWS HUB GUI (explicit ZIndex + layered dark theme)
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "SWS_HUB_QuestAutomation"
 ScreenGui.ResetOnSpawn = false
@@ -335,11 +329,6 @@ local function setStatus(text)
     end
 end
 
---// AUTO-DELETE SETTINGS
--- Two modes only:
---   COLLECT mode (enabled = false): regular Uncommon is NOT auto-deleted,
---                                   Gold/Rainbow ("gr") of the pets IS auto-deleted.
---   DELETE  mode (enabled = true) : regular Uncommon AND Gold/Rainbow are auto-deleted.
 local function buildAutoVar()
     return {
         crown_corgi = "gr",
@@ -403,13 +392,12 @@ end
 
 local function setCupcakeAutoDelete(enabled)
     if enabled == true then
-        -- Regular Uncommon + Gold/Rainbow both auto-deleted.
+
         if not sendCupcakeSettings(true, true) then
             return false
         end
     else
-        -- Clear the cupcake_pup rule first, then put Gold/Rainbow back while
-        -- leaving regular Uncommon OUT of auto-delete.
+
         sendCupcakeSettings(false, false)
         if not sendCupcakeSettings(true, false) then
             return false
@@ -425,7 +413,6 @@ local function setCupcakeAutoDelete(enabled)
     return true
 end
 
--- Retries the settings remote a few times before giving up.
 local function applyAutoDelete(enabled)
     for _ = 1, 3 do
         if unloaded or not automation then return false end
@@ -436,7 +423,6 @@ local function applyAutoDelete(enabled)
     return false
 end
 
---// INVENTORY COUNTER
 local function findInventoryGrid()
     local petsGui = PlayerGui:FindFirstChild("Win_Pets")
     local holder = petsGui and petsGui:FindFirstChild("Holder")
@@ -511,8 +497,6 @@ local function readNewPetCount()
     return math.max(0, math.floor(value))
 end
 
--- Adds up every pet card in the inventory grid (stacks show "x123"; a card with no
--- number counts as 1). Returns nil if the grid is not there or looks unreadable.
 local gridTrusted = false
 local lastGridTotal = nil
 local gridMismatchPrints = 0
@@ -545,9 +529,7 @@ local function readGridTotal()
 end
 
 local function pollInventoryCounter()
-    -- BagText is the baseline whenever the game refreshes it; newCount is
-    -- interpreted as either a per-poll delta or a cumulative pending count so
-    -- it is never added twice.
+
     local displayedCount, displayedCapacity = readDisplayedInventoryCapacity()
     local displayWasRefreshed = false
 
@@ -567,8 +549,6 @@ local function pollInventoryCounter()
         inventoryDirty = false
     end
 
-    -- Real count from the inventory grid. Trusted only after it has matched the game's
-    -- own bag number once, so a filtered or partial grid can never corrupt the count.
     local gridTotal = readGridTotal()
     if gridTotal ~= nil then
         if not gridTrusted and displayedCount ~= nil then
@@ -595,9 +575,7 @@ local function pollInventoryCounter()
         lastCumulativeNewCount = newPets or 0
     elseif newPets ~= nil and inventoryCountCache ~= nil
         and (cupcakeAutoDeleteEnabled or tick() < inventoryFrozenUntil) then
-        -- Auto-delete ON (Egg quest), or a Golden Machine roll just happened: these
-        -- pets are not net additions. Don't add them, but keep the cumulative
-        -- baseline in sync so nothing is double counted afterwards.
+
         lastCumulativeNewCount = newPets
     elseif newPets ~= nil and inventoryCountCache ~= nil then
         if newCountMode == nil and newPets > 0 then
@@ -630,7 +608,6 @@ local function pollInventoryCounter()
     end
 end
 
--- Returns (used, free) or (nil, nil) if the counter is not readable yet.
 local function readInventoryCapacity()
     if inventoryCountCache == nil or inventoryCapacityCache == nil then
         local current, maximum = readDisplayedInventoryCapacity()
@@ -648,7 +625,6 @@ local function readInventoryCapacity()
     return inventoryCountCache, inventoryCapacityCache - inventoryCountCache
 end
 
---// MOVEMENT
 local function teleportToPosition(position, statusText)
     local character = Player.Character or Player.CharacterAdded:Wait()
     if not character or unloaded or not automation then return false end
@@ -697,7 +673,6 @@ local function walkTo(position)
     return false
 end
 
--- Teleport first, fall back to walking.
 local function goTo(position, label)
     if unloaded or not automation then return false end
     if label then setStatus(label) end
@@ -706,8 +681,7 @@ local function goTo(position, label)
 end
 
 task.spawn(function()
-    -- Runs in its own thread so it can never block startup.
-    -- 1) Visit every route position in order while quests are paused.
+
     for index, position in ipairs(ROUTE_POSITIONS) do
         if unloaded or not automation then break end
         setStatus(string.format("Route %d/%d - teleporting", index, #ROUTE_POSITIONS))
@@ -731,7 +705,6 @@ task.spawn(function()
         end
     end
 
-    -- 2) Route finished: go to the Egg like before, then let the quests run.
     if not unloaded and automation then
         local ok = goTo(EGG_POSITION, "Route done - teleporting to Egg")
         if ok then setStatus("Route done - quests resuming") end
@@ -739,7 +712,6 @@ task.spawn(function()
     routeRunning = false
 end)
 
---// BUTTON HANDLERS
 QuestButton.MouseButton1Click:Connect(function()
     automation = not automation
     QuestButton.Text = "QUEST AUTOMATION: " .. (automation and "ON" or "OFF")
@@ -774,7 +746,6 @@ Close.MouseButton1Click:Connect(function()
     ScreenGui:Destroy()
 end)
 
--- Inventory display (display only; it does not touch any settings).
 task.spawn(function()
     while not unloaded do
         pollInventoryCounter()
@@ -803,7 +774,6 @@ task.spawn(function()
     end
 end)
 
---// QUEST READING
 local function getQuestPlate()
     local gui = PlayerGui:FindFirstChild("ClimbRebirth")
     if not gui then return nil end
@@ -879,7 +849,6 @@ local function findQuest()
     local plate = getQuestPlate()
     if not plate then return nil end
 
-    -- Golden quests take priority.
     for id = 1, 3 do
         local quest = makeQuestFromSlot(plate:FindFirstChild("Quest" .. id), id)
         if quest and quest.kind == "golden" then return quest end
@@ -974,7 +943,6 @@ local function claimQuestUntilConfirmed(quest)
     return false
 end
 
---// AUTO HATCH
 local function getStopButton()
     local eggCard = PlayerGui:FindFirstChild("EggCard")
     if not eggCard then return nil end
@@ -989,15 +957,14 @@ local function getStopButton()
     return nil
 end
 
--- Hatching: instead of the game's Auto button, spam the Y key while standing at the Egg.
 local VirtualInputManager = nil
 pcall(function()
     VirtualInputManager = game:GetService("VirtualInputManager")
 end)
 
 local HATCH_KEY = Enum.KeyCode.Y
-local HATCH_KEY_DELAY = 0.1       -- seconds between Y presses
-local HATCH_NEAR_DISTANCE = 40    -- only press Y when this close to the Egg position
+local HATCH_KEY_DELAY = 0.1
+local HATCH_NEAR_DISTANCE = 40
 local ySpamActive = false
 local ySpamThreadRunning = false
 
@@ -1056,7 +1023,6 @@ local function stopAutoHatch()
     return true
 end
 
---// REBIRTH QUEST
 local function handleRebirth(quest)
     setStatus("Completing Rebirth")
     while automation and not unloaded and sameQuest(quest) do
@@ -1075,22 +1041,19 @@ local function handleRebirth(quest)
     end
 end
 
---// GOLDEN QUEST
 local function useGoldenMachine()
-    -- Pause inventory counting until the roll result has had time to arrive.
+
     inventoryFrozenUntil = tick() + 4
-    -- Don't let a slow server response block the retry loop.
+
     task.spawn(function()
         local ok, result = pcall(function()
             return Action:InvokeServer("machine", "golden", selectedGoldenPet, 1)
         end)
-        -- The server returns true on a successful roll and false on a failed one.
-        -- A success consumes an unknown number of pets, so the estimate is no longer
-        -- exact until the game refreshes its own bag text.
+
         if ok and result == true then
             inventoryDirty = true
             inventoryFrozenUntil = tick() + 4
-            -- Evens out the known off-by-one: count +1 for each successful roll.
+
             if inventoryCountCache ~= nil then
                 inventoryCountCache += 1
                 if inventoryCapacityCache then
@@ -1101,7 +1064,6 @@ local function useGoldenMachine()
     end)
 end
 
--- Returns "changed" (quest gone/replaced), "done" (completed + claimed) or nil (still in progress).
 local function goldenStatus(quest, key)
     local latest = findQuestById(quest.id)
     if not latest or latest.kind ~= "golden" or getQuestKey(latest) ~= key then
@@ -1115,9 +1077,6 @@ local function goldenStatus(quest, key)
     return nil
 end
 
--- Rolls the Golden Machine up to `attempts` times, waiting GOLD_RETRY_INTERVAL after each.
--- Returns "done"/"changed" if the quest finished or changed, "stopped" if the script was
--- turned off, or nil if every attempt failed.
 local function tryGoldenRolls(quest, key, attempts, label)
     for attempt = 1, attempts do
         if not automation or unloaded then return "stopped" end
@@ -1139,8 +1098,6 @@ local function tryGoldenRolls(quest, key, attempts, label)
     return nil
 end
 
--- RECOVERY: go to the Egg and hatch (regular Uncommon NOT auto-deleted) until only
--- RECOVERY_FREE_TARGET slots are free. Returns "target", "done", "changed" or "stopped".
 local function hatchUntilFreeTarget(quest, key)
     if not goTo(EGG_POSITION, "Recovery: moving to Egg") then
         return "stopped"
@@ -1166,7 +1123,7 @@ local function hatchUntilFreeTarget(quest, key)
             return "target"
         end
         if free == nil and tick() >= fallbackEnd then
-            -- Counter unreadable: fall back to a timer so we don't hatch forever.
+
             stopAutoHatch()
             return "target"
         end
@@ -1193,22 +1150,18 @@ local function handleGolden(quest)
     if not goTo(GOLD_POSITION, "Going to Golden Machine") then return end
     if goldenStatus(quest, key) then return end
 
-    -- Step 1: normal tries. 4 failures (more than 3) -> recovery.
     local result = tryGoldenRolls(quest, key, GOLDEN_FAILURES_BEFORE_RECOVERY, "Golden attempt")
     if result then return end
 
-    -- Step 2: regular Uncommon OUT of auto-delete, Gold/Rainbow back IN.
     setStatus("Golden failed 4x - regular Uncommon OFF, Gold/Rainbow ON")
     if not applyAutoDelete(false) then
         task.wait(2)
         return
     end
 
-    -- Step 3: go to the Egg and hatch until only 250 slots are free.
     result = hatchUntilFreeTarget(quest, key)
     if result ~= "target" then return end
 
-    -- Step 4: back to the Golden Machine, wait 5 seconds, then keep rolling the quest.
     if not goTo(GOLD_POSITION, "Recovery done - returning to Golden Machine") then return end
 
     setStatus("At Golden Machine - waiting " .. GOLD_WAIT_BEFORE_ROLL .. " seconds")
@@ -1225,11 +1178,9 @@ local function handleGolden(quest)
     end
 end
 
---// EGG QUEST
 local function handleEgg(quest)
     if not automation or unloaded or not sameQuest(quest) then return end
 
-    -- Egg quest: regular Uncommon + Gold/Rainbow all auto-deleted so the bag doesn't fill.
     setStatus("Egg quest - enabling auto-delete (regular + Gold/Rainbow)")
     if not applyAutoDelete(true) then
         setStatus("Auto-delete settings failed - not starting Egg")
@@ -1293,7 +1244,6 @@ local function handleEgg(quest)
     end
 end
 
---// BACKGROUND LOOPS
 local function claimAllVisibleQuestButtons()
     local plate = getQuestPlate()
     if not plate then return end
